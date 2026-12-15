@@ -1,0 +1,17 @@
+{
+    // El entorno virtual vive en C: (G: es Google Drive y es muy lento con miles de archivos).
+    // Recrear con:  uv sync   (desde una terminal de este proyecto)
+    "python.defaultInterpreterPath": "C:\\venvs\\plataforma-informes\\Scripts\\python.exe",
+    "terminal.integrated.env.windows": {
+        "UV_PROJECT_ENVIRONMENT": "C:\\venvs\\plataforma-informes",
+        "PYTHONPYCACHEPREFIX": "C:\\venvs\\pycache",
+        "PYTHONUTF8": "1",
+        "PGCLIENTENCODING": "UTF8",
+        "VIRTUAL_ENV": "C:\\venvs\\plataforma-informes",
+        "PATH": "C:\\venvs\\plataforma-informes\\Scripts;C:\\Program Files\\PostgreSQL\\16\\bin;${env:PATH}"
+    },
+    "python.terminal.activateEnvironment": false,
+    "files.exclude": {
+        "**/__pycache__": true
+    }
+}

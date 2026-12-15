@@ -1,0 +1,22 @@
+# Entorno y caches
+.venv/
+__pycache__/
+*.pyc
+
+# Secretos: nunca subir
+.env
+*.env
+!.env.example
+*.pem
+*.key
+credenciales*
+*cuenta_servicio*.json
+
+# Datos de clientes, volcados y salidas: nunca subir
+*.parquet
+*.csv
+*.xlsx
+*.dump
+*.backup
+datos/
+logs/
