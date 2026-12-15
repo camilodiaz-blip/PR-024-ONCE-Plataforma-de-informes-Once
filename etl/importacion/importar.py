@@ -12,7 +12,8 @@ import time
 
 from comun import config
 from comun.bd import Corrida, conectar
-from etl.importacion import p1_dimensiones, p2_negocios, p3_tareas_pagos, p4_socios, p5_referencia
+from etl.importacion import (p1_dimensiones, p2_negocios, p3_tareas_pagos, p4_socios, p5_referencia,
+                              p6_financiacion)
 
 PASOS = {
     "dimensiones": p1_dimensiones.ejecutar,
@@ -20,6 +21,7 @@ PASOS = {
     "tareas_pagos": p3_tareas_pagos.ejecutar,
     "socios": p4_socios.ejecutar,
     "referencia": p5_referencia.ejecutar,
+    "financiacion": p6_financiacion.ejecutar,
 }
 
 

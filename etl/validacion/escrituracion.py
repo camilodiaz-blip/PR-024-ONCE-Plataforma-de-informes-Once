@@ -20,8 +20,8 @@ Comprueba:
   4. data/historico/indicadores_por_proyecto.csv: conteo por corte, proyecto, periodo y categoria.
   5. Arbol de la meta (mart.escrituracion_arbol) por proyecto y por cada cifra contra ARBOL_META del
      informe (desde 2026-12-14) y DATOS de arbol_meta_escrituracion_v3_AAAAMMDD.html (mismo calculo).
-     Diferencia esperada (AVISO): los "pasan" de proyectos SEGUN_ENTIDAD mientras core.hecho_financiacion
-     no tenga la entidad del credito.
+     Diferencia esperada (AVISO): los "pasan" de proyectos SEGUN_ENTIDAD cuando el banco del credito cambio
+     despues del corte (core.hecho_financiacion guarda el vigente) o si no se ha corrido el paso financiacion.
 No imprime nombres de clientes: solo id_prospecto y modulo.
 """
 import argparse
@@ -325,7 +325,8 @@ def validar_arbol(con, resolver, informes, arboles_v3, fotos, rep):
         else:
             rep.ok(f"{corte} ({archivo}): {len(datos)} proyectos, todas las cifras iguales")
         if avisos:
-            rep.aviso(f"{corte}: pasan segun la entidad del credito (falta cargar core.hecho_financiacion)", avisos)
+            rep.aviso(f"{corte}: pasan segun la entidad del credito (el DW usa la entidad vigente, que pudo cambiar "
+                      "despues del corte; o falta correr el paso financiacion)", avisos)
 
 
 def main():

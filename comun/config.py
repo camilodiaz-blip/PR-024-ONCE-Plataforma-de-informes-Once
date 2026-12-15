@@ -20,6 +20,7 @@ class Config:
     clave_huella: bytes = b""     # no se muestra en repr
     ruta_pr002: Path = Path()
     ruta_pr015: Path = Path()
+    smarthome_empresa: str = ""   # codigo de empresa del API de SmartHome: es la credencial; no se muestra
 
     def __repr__(self):
         return (f"Config(dw={self.dw_usuario_etl}@{self.dw_host}:{self.dw_port}/{self.dw_nombre}, "
@@ -40,4 +41,5 @@ def cargar() -> Config:
         clave_huella=bytes.fromhex(valores["DW_CLAVE_HUELLA"]),
         ruta_pr002=Path(valores["RUTA_PR002"]),
         ruta_pr015=Path(valores["RUTA_PR015"]),
+        smarthome_empresa=valores.get("SMARTHOME_EMPRESA") or "",
     )
