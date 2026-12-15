@@ -1,19 +1,17 @@
-"""Paso 5 de la importacion inicial: listas y ajustes del negocio, y KPIs historicos (PR-002).
+"""Paso 5 de la importacion inicial: ajustes del negocio y KPIs historicos (PR-002).
 
   - referencia.corte_comite   cortes_comite.csv: se agregan los meses que falten y se avisa si alguno difiere
-  - referencia.lista_unidad   unidades_meta_v4.csv -> lista META_2026_V4
   - referencia.ajuste         (creado_por = 'importacion_inicial'; se reemplazan en cada ejecucion)
-        causales_pasan_2027.csv             -> CAMBIO_PERIODO_PROGRAMADO agregado por proyecto y causal,
-                                               2026 -> 2027, vigente hasta el 2027-01-01 (es de la meta 2026)
         listas_en_legalizacion_manual.csv   -> ESTADO_MANUAL EN_LEGALIZACION por unidad
         listas_pendientes_avaluo_manual.csv -> ESTADO_MANUAL PENDIENTE_AVALUO por unidad
         clientes_desistidos.csv             -> DESISTIMIENTO_MANUAL por cliente y unidad
                                                (solo se leen proyecto, id_prospecto y modulo)
      vigente_desde = fecha de modificacion de cada archivo.
   - referencia.kpi_historico  data/historico/*.csv en formato largo (archivo, corte, proyecto, periodo, indicador)
+La lista unidades_meta_v4.csv y las causales (causales_pasan_2027.csv) ya no se cargan: eran del arbol de
+la meta aparte, que no se migra (migracion 013).
 """
 from collections import Counter
-from datetime import date
 
 import pandas as pd
 
@@ -21,7 +19,6 @@ from comun import normalizar as nz
 from etl.importacion import fuentes
 
 MARCA = "importacion_inicial"
-FIN_META_2026 = date(2027, 1, 1)
 _COLUMNAS_ID_KPI = {"fecha_corte", "proyecto", "anio", "periodo", "orden"}
 
 
@@ -31,7 +28,6 @@ def _texto(v):
 
 def ejecutar(con, cfg, corrida):
     resolver = nz.ResolverProyecto(con)
-    codigo = dict(con.execute("SELECT proyecto_id, codigo FROM core.dim_proyecto").fetchall())
     unidad_id = {(p, c): i for i, p, c in con.execute("SELECT unidad_id, proyecto_id, clave FROM core.dim_unidad")}
     cliente_id = {p.strip().lower(): i for p, i in con.execute("SELECT id_prospecto, cliente_id FROM core.dim_cliente")}
 
@@ -59,58 +55,12 @@ def ejecutar(con, cfg, corrida):
             corrida.advertir(f"cortes de comite con fecha distinta (se deja la del DW): {distintos}")
         info["leidas"], info["escritas"] = len(cc), len(nuevos)
 
-    # ------------------------------------------------------------------ lista META_2026_V4
-    with corrida.paso("referencia: lista de unidades META_2026_V4") as info:
-        m, _ = fuentes.referencia_pr002(cfg, "unidades_meta_v4.csv", ["proyecto", "etapa", "unidad"])
-        lista_id = con.execute("SELECT lista_id FROM referencia.lista WHERE codigo = 'META_2026_V4'").fetchone()[0]
-        ids, faltan, etapa_archivo = set(), [], {}
-        for r in m.to_dict("records"):
-            pid, uid = _unidad(r["proyecto"], r["unidad"])
-            if uid is None:
-                faltan.append(f"{r['proyecto']} {r['unidad']}")
-                continue
-            ids.add(uid)
-            etapa_archivo[uid] = f"ETAPA {int(r['etapa'])}" if not nz.vacio(r["etapa"]) else None
-        con.execute("DELETE FROM referencia.lista_unidad WHERE lista_id = %s", (lista_id,))
-        with con.cursor() as cur:
-            cur.executemany("INSERT INTO referencia.lista_unidad (lista_id, unidad_id) VALUES (%s, %s)",
-                            [(lista_id, u) for u in sorted(ids)])
-        # La etapa del archivo vs. la de la unidad en el DW (solo informativo)
-        etapa_dw = dict(con.execute(
-            "SELECT u.unidad_id, e.nombre FROM core.dim_unidad u "
-            "LEFT JOIN core.dim_torre t USING (torre_id) "
-            "LEFT JOIN core.dim_etapa e ON e.etapa_id = coalesce(t.etapa_id, u.etapa_id) "
-            "WHERE u.unidad_id = ANY(%s)", (sorted(ids),)).fetchall())
-        distinta = Counter(f"archivo {etapa_archivo[u]} / DW {etapa_dw.get(u) or 'SIN ETAPA'}"
-                           for u in ids if etapa_archivo[u] != etapa_dw.get(u))
-        print(f"   unidades en el archivo: {len(m)}  cargadas: {len(ids)}")
-        if distinta:
-            print(f"   etapa del archivo distinta a la del DW (informativo): {dict(distinta)}")
-        if faltan:
-            corrida.advertir(f"{len(faltan)} unidades de la lista meta no estan en dim_unidad: {faltan[:10]}")
-        info["leidas"], info["escritas"] = len(m), len(ids)
-
     # ------------------------------------------------------------------ ajustes
-    with corrida.paso("referencia: ajustes (causales, legalizacion, avaluo, desistidos)") as info:
+    with corrida.paso("referencia: ajustes (legalizacion, avaluo, desistidos)") as info:
         tipo = dict(con.execute("SELECT codigo, tipo_ajuste_id FROM referencia.cat_tipo_ajuste").fetchall())
-        causal = {(t, n): i for i, t, n in con.execute("SELECT causal_id, tipo_ajuste_id, nombre FROM referencia.cat_causal")}
         con.execute("DELETE FROM referencia.ajuste WHERE creado_por = %s", (MARCA,))
         filas, leidas, problemas = [], 0, []
-        # (tipo, causal, proyecto, unidad, cliente, anterior, nuevo, unidades, desde, hasta, observacion)
-
-        c, desde = fuentes.referencia_pr002(cfg, "causales_pasan_2027.csv", ["proyecto", "causal", "unidades"])
-        leidas += len(c)
-        t = tipo["CAMBIO_PERIODO_PROGRAMADO"]
-        agregadas = Counter()
-        for r in c.to_dict("records"):
-            pid = resolver(r["proyecto"])
-            cid = causal.get((t, _texto(r["causal"])))
-            if pid is None or cid is None:
-                problemas.append(f"causal sin homologar: {r['proyecto']} / {r['causal']}")
-                continue
-            agregadas[(pid, cid)] += int(r["unidades"])
-        filas += [(t, cid, pid, None, None, "2026", "2027", n, desde, FIN_META_2026, "causales_pasan_2027.csv")
-                  for (pid, cid), n in agregadas.items()]
+        # (tipo, proyecto, unidad, cliente, nuevo, desde, observacion)
 
         for archivo, estado in (("listas_en_legalizacion_manual.csv", "EN_LEGALIZACION"),
                                 ("listas_pendientes_avaluo_manual.csv", "PENDIENTE_AVALUO")):
@@ -121,7 +71,7 @@ def ejecutar(con, cfg, corrida):
                 if uid is None:
                     problemas.append(f"{archivo}: unidad no encontrada {r['proyecto']} {r['modulo']}")
                     continue
-                filas.append((tipo["ESTADO_MANUAL"], None, pid, uid, None, None, estado, None, desde, None, archivo))
+                filas.append((tipo["ESTADO_MANUAL"], pid, uid, None, estado, desde, archivo))
 
         d, desde = fuentes.referencia_pr002(cfg, "clientes_desistidos.csv", ["proyecto", "id_prospecto", "modulo"])
         leidas += len(d)
@@ -131,20 +81,15 @@ def ejecutar(con, cfg, corrida):
             if pid is None or cli is None:
                 problemas.append(f"desistido sin proyecto o cliente en el DW (fila {len(filas) + 1})")
                 continue
-            filas.append((tipo["DESISTIMIENTO_MANUAL"], None, pid, uid, cli, None, None, None, desde, None,
-                          "clientes_desistidos.csv"))
+            filas.append((tipo["DESISTIMIENTO_MANUAL"], pid, uid, cli, None, desde, "clientes_desistidos.csv"))
 
         with con.cursor() as cur:
             cur.executemany(
-                "INSERT INTO referencia.ajuste (tipo_ajuste_id, causal_id, proyecto_id, unidad_id, cliente_id, "
-                "  valor_anterior, valor_nuevo, unidades, vigente_desde, vigente_hasta, observacion, creado_por) "
-                f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{MARCA}')", filas)
-        for obs, n in sorted(Counter(f[10] for f in filas).items()):
+                "INSERT INTO referencia.ajuste (tipo_ajuste_id, proyecto_id, unidad_id, cliente_id, "
+                "  valor_nuevo, vigente_desde, observacion, creado_por) "
+                f"VALUES (%s, %s, %s, %s, %s, %s, %s, '{MARCA}')", filas)
+        for obs, n in sorted(Counter(f[6] for f in filas).items()):
             print(f"   {obs:<38} {n} ajustes")
-        por_proyecto = Counter()
-        for (pid, _), n in agregadas.items():
-            por_proyecto[codigo[pid]] += n
-        print(f"   unidades que pasan a 2027 segun causales: {sum(agregadas.values())}  por proyecto: {dict(por_proyecto)}")
         if problemas:
             corrida.advertir(f"{len(problemas)} filas de ajustes sin homologar: {problemas[:10]}")
         info["leidas"], info["escritas"] = leidas, len(filas)
@@ -189,13 +134,10 @@ def ejecutar(con, cfg, corrida):
 
     # ------------------------------------------------------------------ validacion
     with corrida.paso("referencia: validacion") as info:
-        for tipo_aj, n, u in con.execute(
-                "SELECT t.codigo, count(*), sum(a.unidades) FROM referencia.v_ajuste_vigente a "
+        for tipo_aj, n in con.execute(
+                "SELECT t.codigo, count(*) FROM referencia.v_ajuste_vigente a "
                 "JOIN referencia.cat_tipo_ajuste t USING (tipo_ajuste_id) GROUP BY 1 ORDER BY 1"):
-            print(f"   ajustes vigentes hoy  {tipo_aj:<28} {n:4d}" + (f"  ({u} unidades)" if u else ""))
-        n_lista = con.execute("SELECT count(*) FROM referencia.lista_unidad lu JOIN referencia.lista l USING (lista_id) "
-                              "WHERE l.codigo = 'META_2026_V4'").fetchone()[0]
-        print(f"   unidades en META_2026_V4: {n_lista}")
+            print(f"   ajustes vigentes hoy  {tipo_aj:<28} {n:4d}")
         # Las unidades con ajuste manual: en que estado estan hoy segun la ultima foto
         for estado, escrit, n in con.execute("""
                 SELECT a.valor_nuevo, e.escriturado, count(*)
