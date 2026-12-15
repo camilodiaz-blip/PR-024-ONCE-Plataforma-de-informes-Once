@@ -63,6 +63,7 @@ def clientes_actual_para_dimensiones(cfg: Config) -> pd.DataFrame:
 COLUMNAS_FOTO_NEGOCIOS = [
     "proyecto", "id_prospecto", "nombre", "apellido", "numero_identificacion", "modulo", "etapa_venta",
     "encargo", "numero_escritura", "fecha_cierre", "fecha_escritura", "fecha_escritura_programada",
+    "escritura_programada_anio", "escritura_programada_mes",
     "asesor", "escriturado", "en_alcance_no_escriturado", "subsidio", "credito", "pago_6_cuotas",
     "fecha_subsidio_aprobado", "subsidio_aprobado", "fecha_subsidio_radicado", "subsidio_radicado",
     "fecha_credito_aprobado", "credito_aprobado", "fecha_credito_radicado", "credito_radicado",

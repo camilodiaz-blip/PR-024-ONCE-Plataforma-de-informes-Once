@@ -40,7 +40,11 @@ _HITOS = [("SUBSIDIO", "RADICADO", "fecha_subsidio_radicado"), ("SUBSIDIO", "APR
 # Atributos de la historia, en el orden de las columnas de core.hecho_estado_negocio
 _ATRIBUTOS = ("unidad_id", "etapa_venta_id", "asesor_id", "escriturado", "fecha_escritura_programada",
               "en_alcance_no_escriturado", "requiere_subsidio", "requiere_credito", "pago_6_cuotas",
-              "categoria_tramite_id", "unidades_atadas")
+              "categoria_tramite_id", "unidades_atadas",
+              "anio_programado", "mes_programado", "subsidio_radicado", "subsidio_aprobado",
+              "credito_radicado", "credito_aprobado", "credito_negado")
+# Marcas de tramite por corte (en el orden de _ATRIBUTOS). Se cuentan tambien en la validacion.
+_MARCAS = ("subsidio_radicado", "subsidio_aprobado", "credito_radicado", "credito_aprobado", "credito_negado")
 
 
 def _bool(v):
@@ -107,7 +111,7 @@ def ejecutar(con, cfg, corrida):
         for corte, df in fuentes.fotos_para_negocios(cfg):
             columnas = set(df.columns)
             estados[corte] = {}
-            resumen = defaultdict(lambda: [0, 0, 0])
+            resumen = defaultdict(lambda: [0] * 9)
             for r in df.to_dict("records"):
                 filas += 1
                 pid = resolver(r["proyecto"], "smarthome")
@@ -147,16 +151,24 @@ def ejecutar(con, cfg, corrida):
                     _bool(r["pago_6_cuotas"]) if "pago_6_cuotas" in columnas else None,
                     categoria_id[cat] if cat else None,
                     _int(r["unidades_atadas"]) if "unidades_atadas" in columnas else None,
+                    _int(r.get("escritura_programada_anio")),
+                    _int(r.get("escritura_programada_mes")),
+                    *(_bool(r[c]) if c in columnas else None for c in _MARCAS),
                 )
                 # Hitos de tramite
                 for tramite, estado, col in _HITOS:
                     if col in columnas and (f := _fecha_mdy(r.get(col))) is not None:
                         hitos[(prospecto, tramite, estado)] = f
-                # Resumen de la foto para la validacion
+                # Resumen de la foto para la validacion: prospectos, escriturados, en alcance, cada
+                # marca de tramite y una suma de control del periodo programado (anio*100 + mes)
                 s = resumen[pid]
                 s[0] += 1
                 s[1] += int(_bool(r.get("escriturado")) or 0)
                 s[2] += int(_bool(r.get("en_alcance_no_escriturado")) or 0)
+                for k, c in enumerate(_MARCAS, start=3):
+                    s[k] += int(_bool(r[c]) or 0) if c in columnas else 0
+                anio, mes = _int(r.get("escritura_programada_anio")), _int(r.get("escritura_programada_mes"))
+                s[8] += anio * 100 + mes if anio is not None and mes is not None else 0
             resumen_fotos[corte] = dict(resumen)
             print(f"   {corte}: {len(estados[corte])} prospectos")
 
@@ -271,9 +283,11 @@ def ejecutar(con, cfg, corrida):
         # de proyecto en SmartHome conservando el mismo id (hecho_negocio guarda el proyecto actual).
         diferencias = 0
         for corte in cortes:
-            dw = {pid: (n, e, a) for pid, n, e, a in con.execute(
+            dw = {pid: tuple(v) for pid, *v in con.execute(
                 "SELECT coalesce(u.proyecto_id, n.proyecto_id), count(*), count(*) FILTER (WHERE e.escriturado), "
-                "       count(*) FILTER (WHERE e.en_alcance_no_escriturado) "
+                "       count(*) FILTER (WHERE e.en_alcance_no_escriturado), "
+                + "".join(f"count(*) FILTER (WHERE e.{c}), " for c in _MARCAS)
+                + "       coalesce(sum(e.anio_programado * 100 + e.mes_programado), 0) "
                 "FROM core.hecho_estado_negocio e JOIN core.hecho_negocio n USING (negocio_id) "
                 "LEFT JOIN core.dim_unidad u ON u.unidad_id = e.unidad_id "
                 "WHERE e.valido_desde <= %s AND (e.valido_hasta IS NULL OR e.valido_hasta > %s) "
@@ -288,5 +302,6 @@ def ejecutar(con, cfg, corrida):
             info["estado"] = "ADVERTENCIA"
             corrida.advertir(f"{diferencias} cortes no cuadran contra la foto original")
         else:
-            print(f"   Los {len(cortes)} cortes cuadran exacto (prospectos, escriturados y en alcance por proyecto).")
+            print(f"   Los {len(cortes)} cortes cuadran exacto por proyecto: prospectos, escriturados, en alcance, "
+                  "las 5 marcas de tramite y el periodo programado.")
         info["leidas"], info["escritas"] = len(cortes), None
